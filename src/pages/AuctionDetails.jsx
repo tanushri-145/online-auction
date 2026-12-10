@@ -1,71 +1,95 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Gavel } from "lucide-react";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import Countdown from "../components/Countdown";
-
-const sampleAuctions = [
-  {
-    id: "1",
-    title: "Premium Gaming Laptop",
-    category: "Electronics",
-    description: "High-performance gaming laptop with excellent graphics and processing capabilities.",
-    image_url: "https://images.unsplash.com/photo-1593642632823-8f785ba67e45?w=900",
-    starting_price: 45000,
-    current_bid: 52000,
-    end_time: new Date(Date.now() + 86400000).toISOString()
-  },
-  {
-    id: "2",
-    title: "Vintage Luxury Watch",
-    category: "Fashion",
-    description: "An elegant classic timepiece for collectors.",
-    image_url: "https://images.unsplash.com/photo-1524592094714-0f0654e20314?w=900",
-    starting_price: 15000,
-    current_bid: 18500,
-    end_time: new Date(Date.now() + 172800000).toISOString()
-  },
-  {
-    id: "3",
-    title: "Professional Camera",
-    category: "Photography",
-    description: "Professional photography camera for capturing beautiful moments.",
-    image_url: "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=900",
-    starting_price: 30000,
-    current_bid: 35000,
-    end_time: new Date(Date.now() + 43200000).toISOString()
-  }
-];
+import { supabase } from "../supabase";
 
 function AuctionDetails() {
   const { id } = useParams();
-  const auction = sampleAuctions.find(
-    (item) => item.id === id
-  );
 
-  const [bid, setBid] = useState("");
+  const [auction, setAuction] = useState(null);
   const [bidder, setBidder] = useState("");
+  const [bid, setBid] = useState("");
   const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleBid = (e) => {
+  useEffect(() => {
+    async function fetchAuction() {
+      const { data, error } = await supabase
+        .from("auctions")
+        .select("*")
+        .eq("id", id)
+        .single();
+
+      if (error) {
+        console.error(error);
+        setMessage(error.message);
+      } else {
+        setAuction(data);
+      }
+
+      setLoading(false);
+    }
+
+    fetchAuction();
+  }, [id]);
+
+  async function handleBid(e) {
     e.preventDefault();
+    setMessage("");
 
     if (!bidder.trim()) {
       setMessage("Please enter your name.");
       return;
     }
 
-    if (!bid || Number(bid) <= auction.current_bid) {
+    if (!bid || Number(bid) <= Number(auction.current_bid)) {
       setMessage("Your bid must be higher than the current bid.");
       return;
     }
 
-    setMessage(
-      "Demo only: bidding will be connected to Supabase next."
+    setSubmitting(true);
+
+    const { error } = await supabase.rpc("place_bid", {
+      p_auction_id: id,
+      p_bidder_name: bidder.trim(),
+      p_amount: Number(bid)
+    });
+
+    if (error) {
+      setMessage(error.message);
+    } else {
+      setMessage("Your bid has been placed successfully!");
+
+      const { data } = await supabase
+        .from("auctions")
+        .select("*")
+        .eq("id", id)
+        .single();
+
+      if (data) setAuction(data);
+
+      setBid("");
+    }
+
+    setSubmitting(false);
+  }
+
+  if (loading) {
+    return (
+      <>
+        <Navbar />
+        <main className="page-container">
+          <h2>Loading auction...</h2>
+        </main>
+        <Footer />
+      </>
     );
-  };
+  }
 
   if (!auction) {
     return (
@@ -73,6 +97,7 @@ function AuctionDetails() {
         <Navbar />
         <main className="page-container">
           <h2>Auction not found.</h2>
+          <p>{message}</p>
         </main>
         <Footer />
       </>
@@ -92,14 +117,16 @@ function AuctionDetails() {
           <span className="section-tag">{auction.category}</span>
 
           <h1>{auction.title}</h1>
-
           <p>{auction.description}</p>
 
           <div className="current-bid-box">
             <span>Current Highest Bid</span>
-            <h2>₹{auction.current_bid.toLocaleString("en-IN")}</h2>
+            <h2>
+              ₹{Number(auction.current_bid).toLocaleString("en-IN")}
+            </h2>
             <span>
-              Starting price: ₹{auction.starting_price.toLocaleString("en-IN")}
+              Starting price: ₹
+              {Number(auction.starting_price).toLocaleString("en-IN")}
             </span>
           </div>
 
@@ -122,12 +149,17 @@ function AuctionDetails() {
               placeholder="Enter your bid (₹)"
               value={bid}
               onChange={(e) => setBid(e.target.value)}
-              min={auction.current_bid + 1}
+              min={Number(auction.current_bid) + 1}
               required
             />
 
-            <button type="submit" className="primary-btn">
-              <Gavel size={18} /> Place Bid
+            <button
+              type="submit"
+              className="primary-btn"
+              disabled={submitting}
+            >
+              <Gavel size={18} />
+              {submitting ? "Placing bid..." : "Place Bid"}
             </button>
           </form>
 
