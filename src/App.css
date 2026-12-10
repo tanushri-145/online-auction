@@ -746,4 +746,7 @@
   .footer-content {
     grid-template-columns: 1fr 1fr;
   }
+  .footer {
+  background: #242424;
+}
 }

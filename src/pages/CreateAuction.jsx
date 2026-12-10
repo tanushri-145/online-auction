@@ -1,10 +1,14 @@
 
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Upload } from "lucide-react";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
+import { supabase } from "../supabase";
 
 function CreateAuction() {
+  const navigate = useNavigate();
+
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -17,33 +21,112 @@ function CreateAuction() {
 
   const [preview, setPreview] = useState("");
   const [message, setMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-
-    setForm({ ...form, [name]: value });
+    setForm((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleImage = (e) => {
     const file = e.target.files[0];
 
-    if (file) {
-      setForm({ ...form, image: file });
-      setPreview(URL.createObjectURL(file));
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setMessage("Please select a valid image.");
+      return;
     }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setMessage("Image size must be less than 5 MB.");
+      return;
+    }
+
+    setForm((prev) => ({ ...prev, image: file }));
+    setPreview(URL.createObjectURL(file));
+    setMessage("");
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setMessage("");
 
     if (new Date(form.end_time) <= new Date()) {
       setMessage("Please select a future auction end time.");
       return;
     }
 
-    setMessage(
-      "Form validated! Supabase listing creation will be connected next."
-    );
+    if (!form.image) {
+      setMessage("Please select a product image.");
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    let uploadedPath = null;
+
+    try {
+      // 1. Upload image to Supabase Storage
+      const fileExtension = form.image.name.split(".").pop();
+      const fileName = `${crypto.randomUUID()}.${fileExtension}`;
+      uploadedPath = fileName;
+
+      const { error: uploadError } = await supabase.storage
+        .from("auction-images")
+        .upload(fileName, form.image, {
+          cacheControl: "3600",
+          upsert: false,
+          contentType: form.image.type
+        });
+
+      if (uploadError) throw uploadError;
+
+      // 2. Get the public image URL
+      const { data: imageData } = supabase.storage
+        .from("auction-images")
+        .getPublicUrl(fileName);
+
+      const imageUrl = imageData.publicUrl;
+
+      // 3. Insert auction details into the database
+      const { data: auction, error: insertError } = await supabase
+        .from("auctions")
+        .insert([
+          {
+            title: form.title.trim(),
+            description: form.description.trim(),
+            seller_name: form.seller_name.trim(),
+            category: form.category,
+            starting_price: Number(form.starting_price),
+            current_bid: Number(form.starting_price),
+            end_time: new Date(form.end_time).toISOString(),
+            image_url: imageUrl,
+            status: "active"
+          }
+        ])
+        .select()
+        .single();
+
+      if (insertError) throw insertError;
+
+      // 4. Redirect to the new auction
+      navigate(`/auction/${auction.id}`);
+
+    } catch (error) {
+      console.error("Auction creation error:", error);
+
+      // Remove uploaded image if database insertion failed
+      if (uploadedPath) {
+        await supabase.storage
+          .from("auction-images")
+          .remove([uploadedPath]);
+      }
+
+      setMessage(error.message || "Something went wrong. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -138,8 +221,12 @@ function CreateAuction() {
             />
           )}
 
-          <button type="submit" className="primary-btn">
-            Publish Auction
+          <button
+            type="submit"
+            className="primary-btn"
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? "Publishing..." : "Publish Auction"}
           </button>
 
           {message && <p className="form-message">{message}</p>}
