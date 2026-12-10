@@ -1,8 +1,7 @@
-
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
-  Search,
   Gavel,
   ShieldCheck,
   Clock,
@@ -12,50 +11,33 @@ import {
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import ProductCard from "../components/ProductCard";
+import { supabase } from "../supabase";
 
 function Home() {
+  const [featuredAuctions, setFeaturedAuctions] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  // Temporary sample products.
-  // We will replace these with Supabase data later.
+  // Fetch featured auctions from Supabase
+  useEffect(() => {
+    const fetchFeaturedAuctions = async () => {
+      const { data, error } = await supabase
+        .from("auctions")
+        .select("*")
+        .eq("status", "active")
+        .order("created_at", { ascending: false })
+        .limit(3);
 
-  const featuredAuctions = [
-    {
-      id: 1,
-      title: "Premium Gaming Laptop",
-      category: "Electronics",
-      description: "High-performance gaming laptop.",
-      image_url: "https://images.unsplash.com/photo-1593642632823-8f785ba67e45?w=700",
-      starting_price: 45000,
-      current_bid: 52000,
-      bid_count: 12,
-      status: "active",
-      end_time: new Date(Date.now() + 86400000).toISOString()
-    },
-    {
-      id: 2,
-      title: "Vintage Luxury Watch",
-      category: "Accessories",
-      description: "Elegant classic luxury timepiece.",
-      image_url: "https://images.unsplash.com/photo-1524592094714-0f0654e20314?w=700",
-      starting_price: 15000,
-      current_bid: 18500,
-      bid_count: 8,
-      status: "active",
-      end_time: new Date(Date.now() + 172800000).toISOString()
-    },
-    {
-      id: 3,
-      title: "Professional Camera",
-      category: "Photography",
-      description: "Capture every moment in detail.",
-      image_url: "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=700",
-      starting_price: 30000,
-      current_bid: 35000,
-      bid_count: 15,
-      status: "active",
-      end_time: new Date(Date.now() + 43200000).toISOString()
-    }
-  ];
+      if (error) {
+        console.error("Error fetching featured auctions:", error);
+      } else {
+        setFeaturedAuctions(data || []);
+      }
+
+      setLoading(false);
+    };
+
+    fetchFeaturedAuctions();
+  }, []);
 
   const categories = [
     "Electronics",
@@ -178,12 +160,18 @@ function Home() {
           </div>
 
           <div className="product-grid">
-            {featuredAuctions.map((auction) => (
-              <ProductCard
-                key={auction.id}
-                auction={auction}
-              />
-            ))}
+            {loading ? (
+              <p>Loading featured auctions...</p>
+            ) : featuredAuctions.length > 0 ? (
+              featuredAuctions.map((auction) => (
+                <ProductCard
+                  key={auction.id}
+                  auction={auction}
+                />
+              ))
+            ) : (
+              <p>No active auctions available right now.</p>
+            )}
           </div>
 
         </section>
